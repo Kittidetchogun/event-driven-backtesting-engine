@@ -530,6 +530,7 @@ func intervalDuration(interval string) (time.Duration, error) {
 		"1m":  1 * time.Minute,
 		"3m":  3 * time.Minute,
 		"5m":  5 * time.Minute,
+		"10m": 10 * time.Minute,
 		"15m": 15 * time.Minute,
 		"30m": 30 * time.Minute,
 		"1h":  1 * time.Hour,
