@@ -218,6 +218,33 @@ func TestUpdaterBackfillRejectsInvalidRange(t *testing.T) {
 	}
 }
 
+func TestIntervalSpecSupportsCalendarMonth(t *testing.T) {
+	interval, err := intervalSpecFor("1M")
+	if err != nil {
+		t.Fatalf("intervalSpecFor(1M) error = %v", err)
+	}
+
+	got := addInterval(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), interval)
+	want := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)
+	if !got.Equal(want) {
+		t.Fatalf("addInterval(1M) = %s, want %s", got, want)
+	}
+}
+
+func TestLastClosedOpenForCalendarMonth(t *testing.T) {
+	interval, err := intervalSpecFor("1M")
+	if err != nil {
+		t.Fatalf("intervalSpecFor(1M) error = %v", err)
+	}
+
+	now := time.Date(2024, 3, 15, 12, 30, 0, 0, time.UTC)
+	got := lastClosedOpenForInterval(now, interval)
+	want := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)
+	if !got.Equal(want) {
+		t.Fatalf("lastClosedOpenForInterval(1M) = %s, want %s", got, want)
+	}
+}
+
 func TestValidateCandlesDetectsDuplicateTimestamp(t *testing.T) {
 	timestamp := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 	err := ValidateCandles([]domain.Candle{

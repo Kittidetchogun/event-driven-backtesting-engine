@@ -137,7 +137,7 @@ func (u *Updater) Sync(ctx context.Context) error {
 		return fmt.Errorf("get latest candle timestamp: %w", err)
 	}
 
-	intervalDuration, err := intervalDuration(u.config.Interval)
+	interval, err := intervalSpecFor(u.config.Interval)
 	if err != nil {
 		return err
 	}
@@ -145,12 +145,12 @@ func (u *Updater) Sync(ctx context.Context) error {
 	start := u.config.StartDate
 	if exists {
 		u.logger.Printf("Latest candle:\n%s\n", latestTimestamp.Format("2006-01-02"))
-		start = latestTimestamp.Add(intervalDuration)
+		start = addInterval(latestTimestamp, interval)
 	} else {
 		u.logger.Println("Latest candle:\nnone")
 	}
 
-	end := lastClosedOpen(time.Now().UTC(), intervalDuration)
+	end := lastClosedOpenForInterval(time.Now().UTC(), interval)
 	if start.After(end) {
 		u.logger.Println("Downloading new candles...")
 		u.logger.Println("Downloaded:")
@@ -196,7 +196,7 @@ func (u *Updater) Sync(ctx context.Context) error {
 func (u *Updater) Backfill(ctx context.Context, start time.Time, end time.Time) error {
 	u.lastResult = SyncResult{}
 
-	interval, err := intervalDuration(u.config.Interval)
+	interval, err := intervalSpecFor(u.config.Interval)
 	if err != nil {
 		return err
 	}
@@ -219,7 +219,7 @@ func (u *Updater) Backfill(ctx context.Context, start time.Time, end time.Time) 
 	downloaded := make([]domain.Candle, 0)
 	for current := start; current.Before(end); {
 		if _, ok := existingByTimestamp[current]; ok {
-			current = current.Add(interval)
+			current = addInterval(current, interval)
 			continue
 		}
 
@@ -228,10 +228,10 @@ func (u *Updater) Backfill(ctx context.Context, start time.Time, end time.Time) 
 			if _, ok := existingByTimestamp[current]; ok {
 				break
 			}
-			current = current.Add(interval)
+			current = addInterval(current, interval)
 		}
 
-		gapEnd := current.Add(-interval)
+		gapEnd := subtractInterval(current, interval)
 		candles, err := u.downloadCandles(ctx, gapStart, gapEnd)
 		if err != nil {
 			return err
@@ -514,7 +514,7 @@ func ValidateConfig(config Config) error {
 	if config.SleepDuration < 0 {
 		return errors.New("sleep duration must be non-negative")
 	}
-	if _, err := intervalDuration(config.Interval); err != nil {
+	if _, err := intervalSpecFor(config.Interval); err != nil {
 		return err
 	}
 
@@ -525,7 +525,12 @@ func validateConfig(config Config) error {
 	return ValidateConfig(config)
 }
 
-func intervalDuration(interval string) (time.Duration, error) {
+type intervalSpec struct {
+	duration time.Duration
+	months   int
+}
+
+func intervalSpecFor(interval string) (intervalSpec, error) {
 	durations := map[string]time.Duration{
 		"1m":  1 * time.Minute,
 		"3m":  3 * time.Minute,
@@ -544,12 +549,38 @@ func intervalDuration(interval string) (time.Duration, error) {
 		"1w":  7 * 24 * time.Hour,
 	}
 
-	duration, ok := durations[interval]
-	if !ok {
-		return 0, fmt.Errorf("unsupported MARKET_DATA_INTERVAL: %s", interval)
+	if interval == "1M" {
+		return intervalSpec{months: 1}, nil
 	}
 
-	return duration, nil
+	duration, ok := durations[interval]
+	if !ok {
+		return intervalSpec{}, fmt.Errorf("unsupported MARKET_DATA_INTERVAL: %s", interval)
+	}
+
+	return intervalSpec{duration: duration}, nil
+}
+
+func addInterval(value time.Time, interval intervalSpec) time.Time {
+	if interval.months != 0 {
+		return value.AddDate(0, interval.months, 0)
+	}
+	return value.Add(interval.duration)
+}
+
+func subtractInterval(value time.Time, interval intervalSpec) time.Time {
+	if interval.months != 0 {
+		return value.AddDate(0, -interval.months, 0)
+	}
+	return value.Add(-interval.duration)
+}
+
+func lastClosedOpenForInterval(now time.Time, interval intervalSpec) time.Time {
+	if interval.months != 0 {
+		monthOpen := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+		return monthOpen.AddDate(0, -interval.months, 0)
+	}
+	return lastClosedOpen(now, interval.duration)
 }
 
 func lastClosedOpen(now time.Time, interval time.Duration) time.Time {
